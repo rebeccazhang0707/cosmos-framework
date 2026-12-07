@@ -191,6 +191,7 @@ def get_arx_limx_sft_dataset(
     chunk_length: int = 32,
     max_action_dim: int = 64,
     iterable_shuffle: bool = True,
+    episode_shuffle_seed: int = 42,
     split: ARXSplit = "full",
     val_fraction: float = 0.05,
     split_seed: int = 42,
@@ -228,7 +229,7 @@ def get_arx_limx_sft_dataset(
     if split == "val":
         return ARXValidationDataset(dataset, transform, resolution="256")
     sft = ActionSFTDataset(dataset, transform, resolution="256")
-    return ActionIterableShuffleDataset(sft) if iterable_shuffle else sft
+    return ActionIterableShuffleDataset(sft, seed=episode_shuffle_seed) if iterable_shuffle else sft
 
 
 def _collate_arx_validation(batch):
