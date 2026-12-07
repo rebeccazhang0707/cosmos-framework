@@ -1,0 +1,78 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: OpenMDW-1.1
+
+# LimX RoboDojo warm start on hang_mug, insert_plug, sweep_blocks, put_cubes.
+# ARX_ROOT contains the four LeRobot v3 directories, LIMX_STATS_PATH is the
+# LimX dataset_statistics.json, and LIMX_DCP_PATH is the converted checkpoint.
+# The registered experiment fixes LimX domain 31, 25 Hz, 32 action steps,
+# 14 absolute joint/gripper targets, 33 RGB frames and no state token.
+
+[job]
+task = "vfm"
+experiment = "action_policy_arx_limx_nano"
+project = "cosmos3_action"
+group = "arx_sft"
+name = "action_policy_arx_limx_nano"
+wandb_mode = "disabled"
+
+[model]
+precision = "bfloat16"
+max_num_tokens_after_packing = -1
+
+[model.parallelism]
+data_parallel_shard_degree = 4
+data_parallel_replicate_degree = 1
+
+[model.activation_checkpointing]
+mode = "full"
+save_ops_regex = ["fmha"]
+
+[model.compile]
+enabled = false
+
+[model.tokenizer]
+vae_path = "${oc.env:WAN_VAE_PATH}"
+
+[optimizer]
+lr = 5e-5
+betas = [0.9, 0.99]
+eps = 1e-8
+weight_decay = 0.05
+
+[optimizer.lr_multipliers]
+action2llm = 5.0
+llm2action = 5.0
+action_modality_embed = 5.0
+
+[scheduler]
+cycle_lengths = [100000]
+warm_up_steps = [0]
+f_start = [0.0]
+f_max = [1.0]
+f_min = [0.0]
+
+[dataloader_train]
+max_samples_per_batch = 8
+
+[trainer]
+max_iter = 10000
+logging_iter = 50
+# Reserve about 5% of whole trajectories per task/instruction (split seed 42).
+# Score one fixed 33-frame clip per held-out trajectory at checkpoint steps.
+# The standard validation callback reports the aggregate flow-matching loss.
+run_validation = true
+validation_iter = 1000
+run_validation_on_start = false
+# Standalone default: 4 ranks x 8 samples x 64 accumulation = 2048.
+# With 16 data-parallel ranks at batch 8, use 16 accumulation steps for 2048.
+grad_accum_iter = 64
+
+[trainer.callbacks.grad_clip]
+clip_norm = 1.0
+force_finite = true
+
+[checkpoint]
+load_path = "${oc.env:LIMX_DCP_PATH}"
+keys_to_skip_loading = ["net_ema."]
+dcp_async_mode_enabled = false
+save_iter = 1000
