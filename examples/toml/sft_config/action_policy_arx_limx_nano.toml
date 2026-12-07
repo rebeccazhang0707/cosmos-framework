@@ -65,7 +65,7 @@ run_validation = true
 validation_iter = 1000
 run_validation_on_start = false
 # Standalone default: 4 ranks x 8 samples x 64 accumulation = 2048.
-# The Slurm launcher uses 16 accumulation steps with 16 ranks at batch 8.
+# With 16 data-parallel ranks at batch 8, use 16 accumulation steps for 2048.
 grad_accum_iter = 64
 
 [trainer.callbacks.grad_clip]

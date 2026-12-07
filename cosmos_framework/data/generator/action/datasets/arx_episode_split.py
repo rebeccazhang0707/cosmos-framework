@@ -1,30 +1,43 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: OpenMDW-1.1
 
-"""Deterministic, instruction-stratified holdout for ARX LeRobot episodes."""
+"""Deterministic whole-episode holdouts, stratified by instruction."""
 
+import hashlib
+import math
 from collections import defaultdict
-from hashlib import sha256
 
 
-def split_arx_episodes(episodes: list[dict], *, task: str, val_fraction: float, seed: int):
-    """Split the eligible episodes of one task before indexing any clip windows."""
-    if not 0 < val_fraction < 1:
-        raise ValueError("ARX validation fraction must be between 0 and 1")
+def split_arx_episodes(episodes, *, task: str, val_fraction: float, seed: int):
+    """Keep singleton instruction groups in training; split larger groups.
 
-    by_instruction = defaultdict(list)
+    The hash key preserves the original ARX split membership.
+    Membership is independent of metadata row order. Each group retains at
+    least one training episode, and the returned lists preserve input order.
+    """
+    if not math.isfinite(val_fraction) or not 0 < val_fraction < 1:
+        raise ValueError("val_fraction must be finite and between 0 and 1")
+    groups = defaultdict(list)
+    seen = set()
     for episode in episodes:
-        by_instruction[tuple(sorted(episode["tasks"]))].append(episode["episode_index"])
+        index = int(episode["episode_index"])
+        if index in seen:
+            raise ValueError(f"Duplicate episode_index: {index}")
+        seen.add(index)
+        instructions = tuple(sorted(episode.get("tasks", [])))
+        groups[instructions].append(index)
 
-    val_ids = set()
-    for episode_ids in by_instruction.values():
-        # Keep each instruction represented in train and val when there are at least two episodes.
-        count = min(len(episode_ids) - 1, max(1, round(val_fraction * len(episode_ids))))
-        ranked_ids = sorted(episode_ids, key=lambda index: sha256(f"{seed}:{task}:{index}".encode()).digest())
-        val_ids.update(ranked_ids[:count])
-
-    train, val = [], []
-    for episode in episodes:
-        destination = val if episode["episode_index"] in val_ids else train
-        destination.append(episode)
-    return train, val
+    held_out = set()
+    for indices in groups.values():
+        if len(indices) < 2:
+            continue
+        count = min(len(indices) - 1, max(1, round(len(indices) * val_fraction)))
+        ordered = sorted(
+            indices,
+            key=lambda index: hashlib.sha256(f"{seed}:{task}:{index}".encode()).digest(),
+        )
+        held_out.update(ordered[:count])
+    return (
+        [episode for episode in episodes if int(episode["episode_index"]) not in held_out],
+        [episode for episode in episodes if int(episode["episode_index"]) in held_out],
+    )
